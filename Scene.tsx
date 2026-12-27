@@ -4,7 +4,7 @@ import { Html } from '@react-three/drei'
 import { Color, InstancedMesh, Object3D } from 'three'
 import { DISTRICTS, ROADS, buildings, trees, parks, walks, lamps, type Item } from './city'
 import { VEHICLES, PEOPLE, LEG, building } from './models'
-import { useKit, BUILDINGS, CARS } from './kit'
+import { useKit, BUILDINGS, CARS, RUIN, HUMAN } from './kit'
 import { clock, green, world, segment } from './signals'
 import { Atmosphere, cityMat, carMat, type Time } from './world'
 
@@ -78,10 +78,23 @@ const marks: Item[] = ROADS.flatMap(v => Array.from({ length: 50 }, (_, i) => -9
 const zebra: Item[] = ROADS.slice(1, -1).flatMap(x => ROADS.slice(1, -1).flatMap(z => [-1.4, -.7, 0, .7, 1.4].flatMap((k): Item[] => [{ p: [x + k, .065, z - 2.9], s: [.35, .02, 1.3], c: '#eeeeee' }, { p: [x - 2.9, .065, z + k], s: [1.3, .02, .35], c: '#eeeeee' }])))
 
 type Pick = (id: string) => void
+function Standing() {
+  const h = useKit(HUMAN, 1.7, 'y')
+  const m = h[0]
+  return <instancedMesh args={[m.geo, m.mat, 14]} frustumCulled={false} ref={mesh => {
+    if (!mesh) return
+    for (let i = 0; i < 14; i++) { o.position.set(-60 + (i % 7) * 20 + 7.4, .2, -30 + Math.floor(i / 7) * 40 + (i % 3) * 3); o.rotation.set(0, i * 1.9, 0); o.scale.setScalar(1); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix) }
+    mesh.instanceMatrix.needsUpdate = true
+  }} />
+}
 function City({ cleared, pick }: { cleared: string[]; pick?: Pick }) {
-  const kit = useKit(BUILDINGS, 1, 'x')
-  return <>{kit.map((m, k) => {
-    const list = buildings.filter((b, i) => i % kit.length === k && !cleared.includes(`${b.p[0]},${b.p[2]}`))
+  const kit = useKit(BUILDINGS, 1, 'x'), ruin = useKit(RUIN, 1, 'x')[0]
+  const old = buildings.filter((b, i) => i % 29 === 5 && !cleared.includes(`${b.p[0]},${b.p[2]}`))
+  return <><instancedMesh key={'r' + old.length} args={[ruin.geo, ruin.mat, old.length]} castShadow receiveShadow
+    onClick={e => { if (pick && e.delta < 5) { e.stopPropagation(); const b = old[e.instanceId!]; pick(`${b.p[0]},${b.p[2]}`) } }}
+    ref={mesh => { if (!mesh) return; old.forEach((b, i) => { o.position.set(b.p[0], .2, b.p[2]); o.rotation.set(0, 0, 0); o.scale.setScalar(6); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix) }); mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere() }} />
+  {kit.map((m, k) => {
+    const list = buildings.filter((b, i) => i % kit.length === k && i % 29 !== 5 && !cleared.includes(`${b.p[0]},${b.p[2]}`))
     return <instancedMesh key={k + ':' + list.length} args={[m.geo, m.mat, list.length]} castShadow receiveShadow
       onClick={e => { if (pick && e.delta < 5) { e.stopPropagation(); const b = list[e.instanceId!]; pick(`${b.p[0]},${b.p[2]}`) } }}
       ref={mesh => {
@@ -112,6 +125,7 @@ export default function Scene({ paused, cars, people, time, shadows, cleared, cl
     {pick || closed.length ? segs.map(g => { const gone = closed.includes(g.id); return <mesh key={g.id} position={g.p} onClick={e => { if (pick && e.delta < 5) { e.stopPropagation(); pick(g.id) } }}><boxGeometry args={g.s} /><meshLambertMaterial color={gone ? '#8a6f4d' : '#45474d'} /></mesh> }) : <Many items={segs}>{box}</Many>}
     <Many key={'c' + cleared.length} items={crowns.filter(t => keep(t, cleared))}><icosahedronGeometry args={[.75, 1]} /><meshStandardMaterial flatShading /></Many>
     <Many items={bulbs}><boxGeometry /><meshBasicMaterial /></Many>
+    <Standing />
     <City cleared={cleared} pick={pick} />
     <Life cars={cars} people={people} paused={paused} />
     {DISTRICTS.map(d => <Html key={d.name} position={[d.x, 22, d.z]} center zIndexRange={[5, 0]}>

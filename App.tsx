@@ -112,7 +112,7 @@ export default function App() {
     </nav>
     <div className="absolute left-2 top-14 z-10 rounded bg-white/90 px-3 py-1 text-xs md:left-auto md:right-2 md:top-2">Population {pop} | Buildings {s.n} | Funds ₹{funds} lakh | Jobs {s.jobs} | Happiness {happy}%</div>
     {job && <div className="absolute right-2 top-24 z-10 w-64 max-w-[95%] rounded bg-black/75 p-2 text-center text-xs text-white md:top-12">
-      {hud && <><p className="text-sm font-bold">{hud.text}: {hud.dist} m {hud.turn}</p><p>{hud.speed} km/h | Fuel {hud.fuel}% | Damage {hud.damage}% | Signal {hud.signal} | {hud.time}s</p><p className="text-amber-300">{hud.message}</p></>}
+      {hud && <><p className="text-sm font-bold">{hud.text}{hud.text !== 'Free drive' && `: ${hud.dist} m ${hud.turn}`}</p><p>{hud.speed} km/h | Fuel {hud.fuel}% | Damage {hud.damage}% | Signal {hud.signal} | {hud.time}s</p><p className="text-amber-300">{hud.message}</p></>}
       <p>W drive, S brake or reverse, A/D steer, Space handbrake</p>
       <div className="mt-1 flex flex-wrap justify-center gap-1">{[['KeyH', 'Horn (H)'], ['KeyL', 'Lights (L)'], ['KeyQ', 'Left (Q)'], ['KeyE', 'Right (E)'], ['KeyC', 'Camera (C)'], ['KeyF', 'Refuel (F)'], ['KeyR', 'Repair (R)']].map(([c, l]) => <Btn key={c} onClick={() => dispatchEvent(new CustomEvent('drivekey', { detail: c }))}>{l}</Btn>)}<Btn onClick={() => go(0, 0, 170)}>End job</Btn></div>
     </div>}
@@ -144,7 +144,7 @@ export default function App() {
         {panel === 'Residents' && Object.entries(needs).map(([k, v]) => <p key={k}>{k}: {v}%</p>)}
         {panel === 'Economy' && <p>Funds ₹{funds} lakh. Upkeep of your buildings ₹{s.upkeep} lakh a year. Demolishing refunds half. Yearly income and upkeep charges are not active yet.</p>}
         {panel === 'Expand city' && ZONES.map(z => <div key={z.id} className="mb-1 flex items-center gap-2"><Btn off={owned.includes(z.id) || funds < ZONE_COST} onClick={() => { setFunds(funds - ZONE_COST); setOwned([...owned, z.id]) }}>{owned.includes(z.id) ? `${z.id} unlocked` : `Unlock ${z.id}, ₹${ZONE_COST} lakh`}</Btn></div>)}
-        {panel === 'Drive' && <div className="flex flex-wrap gap-1">{(Object.keys(DRIVES) as Job[]).map(j => <Btn key={j} on={job === j} onClick={() => { setStreet(false); setPlot(null); setHud(null); setJob(j); setPanel('') }}>{j} driver</Btn>)}</div>}
+        {panel === 'Drive' && <div className="flex flex-wrap gap-1">{(Object.keys(DRIVES) as Job[]).map(j => <Btn key={j} on={job === j} onClick={() => { setStreet(false); setPlot(null); setHud(null); setJob(j); setPanel('') }}>{DRIVES[j].pay ? `${j} driver` : `Drive ${j.toLowerCase()}`}</Btn>)}</div>}
         {panel === 'Bulldoze' && <>
           <p className="mb-2">Click a building, park or road. Click a removed road to rebuild it. Demolish your own buildings by clicking them in any other menu.</p>
           {target && <div className="flex gap-1"><Btn off={funds < fee} onClick={confirm}>{road ? (closed.includes(target) ? 'Rebuild road' : 'Remove road') : 'Demolish'}, ₹{fee} lakh</Btn><Btn onClick={() => setTarget('')}>Cancel</Btn></div>}

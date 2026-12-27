@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Group, Vector3 } from 'three'
+import { Group, MeshStandardMaterial, Vector3 } from 'three'
 import { VEHICLES, PEOPLE } from './models'
 import { carMat } from './world'
 import { blocked, type Built } from './build'
-import { useKit, TAXIS } from './kit'
+import { useKit, COUPE, MODERN } from './kit'
 import { clock, green } from './signals'
 
-export const JOBS = { Taxi: { geo: VEHICLES[0], top: 22, acc: 10, turn: 2.2, pay: 4 }, Bus: { geo: VEHICLES[7], top: 15, acc: 5, turn: 1.6, pay: 7 }, Truck: { geo: VEHICLES[8], top: 14, acc: 4, turn: 1.5, pay: 12 } }
+export const JOBS = { Taxi: { geo: VEHICLES[0], top: 22, acc: 10, turn: 2.2, pay: 4 }, Bus: { geo: VEHICLES[7], top: 15, acc: 5, turn: 1.6, pay: 7 }, Truck: { geo: VEHICLES[8], top: 14, acc: 4, turn: 1.5, pay: 12 }, Coupe: { geo: VEHICLES[0], top: 24, acc: 9, turn: 2, pay: 0 }, Car: { geo: VEHICLES[0], top: 28, acc: 13, turn: 2.3, pay: 0 }, Auto: { geo: VEHICLES[6], top: 12, acc: 6, turn: 2.6, pay: 0 }, Scooter: { geo: VEHICLES[5], top: 16, acc: 9, turn: 2.8, pay: 0 } }
 export type Job = keyof typeof JOBS
 type P = [number, number]
 // stops sit mid-block on a road
@@ -27,7 +27,10 @@ type Props = { job: Job; keys: { current: Set<string> }; built: Built; owned: st
 
 export function Drive({ job, keys, built, owned, onHud, onMoney }: Props) {
   const spec = JOBS[job], camera = useThree(s => s.camera)
-  const taxi = useKit(TAXIS, 2.6, 'z')[0]
+  const coupe = useKit(COUPE, 2.8, 'z')[0], modern = useKit(MODERN, 2.6, 'z')[0]
+  const yellow = useMemo(() => { const m = modern.mat.clone() as MeshStandardMaterial; m.color.set('#ffc400'); return m }, [modern])
+  const free = !spec.pay
+  const model = job === 'Coupe' ? coupe : job === 'Car' ? modern : job === 'Taxi' ? { geo: modern.geo, mat: yellow } : { geo: spec.geo, mat: carMat }
   const car = useRef<Group>(null), arrow = useRef<Group>(null)
   const [step, setStep] = useState(0), [n, setN] = useState(0)
   const [lights, setLights] = useState(false), [blink, setBlink] = useState('')
@@ -72,7 +75,7 @@ export function Drive({ job, keys, built, owned, onHud, onMoney }: Props) {
     }
     g.fuel = Math.max(0, g.fuel - Math.abs(g.v) * dt * .08); g.time += dt
     const [tx, tz] = legs[step].at, dist = Math.hypot(tx - g.x, tz - g.z)
-    if (dist < 5 && Math.abs(g.v) < 1.5) {
+    if (!free && dist < 5 && Math.abs(g.v) < 1.5) {
       if (step < legs.length - 1) {
         if (job === 'Bus') onMoney(spec.pay)
         g.message = job === 'Bus' ? `Passengers aboard. +₹${spec.pay} lakh` : 'Loaded. Follow the arrow'
@@ -96,18 +99,18 @@ export function Drive({ job, keys, built, owned, onHud, onMoney }: Props) {
     if ((g.tick += dt) > .2) {
       g.tick = 0
       const rel = Math.atan2(Math.sin(angle - g.yaw), Math.cos(angle - g.yaw))
-      onHud({ speed: Math.round(Math.abs(g.v) * 4), fuel: Math.round(g.fuel), damage: Math.round(g.damage), text: legs[step].text, dist: Math.round(dist), turn: Math.abs(rel) < .5 ? 'ahead' : Math.abs(rel) > 2.4 ? 'behind you' : rel > 0 ? 'to the left' : 'to the right', time: Math.round(g.time), signal: green(clock.t, Math.abs(fx) > Math.abs(fz)) ? 'Green' : 'Red', message: g.message })
+      onHud({ speed: Math.round(Math.abs(g.v) * 4), fuel: Math.round(g.fuel), damage: Math.round(g.damage), text: free ? 'Free drive' : legs[step].text, dist: Math.round(dist), turn: Math.abs(rel) < .5 ? 'ahead' : Math.abs(rel) > 2.4 ? 'behind you' : rel > 0 ? 'to the left' : 'to the right', time: Math.round(g.time), signal: green(clock.t, Math.abs(fx) > Math.abs(fz)) ? 'Green' : 'Red', message: g.message })
     }
   })
   const [tx, tz] = legs[step].at
   return <>
     <group ref={car}>
-      <mesh geometry={job === 'Taxi' ? taxi.geo : spec.geo} material={job === 'Taxi' ? taxi.mat : carMat} castShadow />
+      <mesh geometry={model.geo} material={model.mat} castShadow />
       {[.9, -.9].map(x => <mesh key={x} position={[x, 1, 0]} visible={false}><boxGeometry args={[.2, .2, .5]} /><meshBasicMaterial color="#ff9900" /></mesh>)}
       {lights && <pointLight position={[0, 1.2, 4]} intensity={40} distance={18} color="#fff3c0" />}
     </group>
-    <group ref={arrow}><mesh rotation-x={Math.PI / 2}><coneGeometry args={[.5, 1.4, 8]} /><meshBasicMaterial color="#22d3ee" /></mesh></group>
-    <mesh position={[tx, 6, tz]}><cylinderGeometry args={[1.5, 1.5, 12, 16, 1, true]} /><meshBasicMaterial color="#22d3ee" transparent opacity={.35} depthWrite={false} side={2} /></mesh>
-    {job !== 'Truck' && (job === 'Bus' ? step < 3 : step === 0) && <mesh geometry={PEOPLE[n % PEOPLE.length]} position={[tx + 2.7, .2, tz]}><meshLambertMaterial vertexColors /></mesh>}
+    <group ref={arrow} visible={!free}><mesh rotation-x={Math.PI / 2}><coneGeometry args={[.5, 1.4, 8]} /><meshBasicMaterial color="#22d3ee" /></mesh></group>
+    <mesh position={[tx, 6, tz]} visible={!free}><cylinderGeometry args={[1.5, 1.5, 12, 16, 1, true]} /><meshBasicMaterial color="#22d3ee" transparent opacity={.35} depthWrite={false} side={2} /></mesh>
+    {!free && job !== 'Truck' && (job === 'Bus' ? step < 3 : step === 0) && <mesh geometry={PEOPLE[n % PEOPLE.length]} position={[tx + 2.7, .2, tz]}><meshLambertMaterial vertexColors /></mesh>}
   </>
 }

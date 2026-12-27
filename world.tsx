@@ -22,7 +22,7 @@ export const carMat = glow('max(step(.9,vColor.r)*step(.7,vColor.g)*step(vColor.
 
 export const TIMES = {
   Morning: { sky: '#f6d5b8', sun: '#ffd0a0', power: 1.6, amb: 1, pos: [120, 35, 40], night: 0 },
-  Day: { sky: '#bcdcf0', sun: '#fff6e8', power: 2.2, amb: 1.5, pos: [60, 120, 40], night: 0 },
+  Day: { sky: '#bcdcf0', sun: '#ffe3b8', power: 2.2, amb: 1.5, pos: [60, 120, 40], night: 0 },
   Evening: { sky: '#e99a74', sun: '#ff8a4c', power: 1.4, amb: .8, pos: [-120, 25, 30], night: .5 },
   Night: { sky: '#0b1530', sun: '#8aa6ff', power: .5, amb: .65, pos: [-40, 90, -60], night: 1 },
 }

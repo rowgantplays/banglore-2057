@@ -14,10 +14,14 @@ import c1 from './car_hatchback.glb?url'
 import c2 from './car_sedan.glb?url'
 import c3 from './car_stationwagon.glb?url'
 import c4 from './car_police.glb?url'
+import coupe from './coupe.glb?url'
+import modern from './modern.glb?url'
+import ruin from './ruin.glb?url'
+import human from './human.glb?url'
 import taxi from './car_taxi.glb?url'
-export const BUILDINGS = [a, b, c, d, e, f, g, h], CARS = [c1, c2, c3, c4], TAXIS = [taxi]
+export const BUILDINGS = [a, b, c, d, e, f, g, h], CARS = [coupe, modern, c1, c2, c3, c4, taxi], COUPE = [coupe], MODERN = [modern], RUIN = [ruin], HUMAN = [human]
 // merge each model, stand it on the ground and scale it so the chosen side equals size
-export function useKit(urls: string[], size: number, side: 'x' | 'z') {
+export function useKit(urls: string[], size: number, side: 'x' | 'y' | 'z') {
   const models = useGLTF(urls, false)
   return useMemo(() => models.map(m => {
     const parts: BufferGeometry[] = []; let mat!: Material
