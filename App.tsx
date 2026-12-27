@@ -4,7 +4,9 @@ import { MapControls } from '@react-three/drei'
 import Scene, { Many } from './Scene'
 import Walker from './Walker'
 import { TYPES, problem, type Built } from './build'
-import { Drive, JOBS as DRIVES, type Job, type Hud } from './drive'
+import { MapView } from './gps'
+import { DEFAULT_TUNING, type Tuning } from './vehicles'
+import { Drive, type Job, type Hud } from './drive'
 import { world } from './signals'
 import { zoneData as zd } from './zones'
 import Rain from './rain'
@@ -51,7 +53,16 @@ export default function App() {
   }), [cleared])
   const all = useMemo(() => [...plots, ...extra, ...freed], [extra, freed])
   const [job, setJob] = useState<Job | null>(null), [hud, setHud] = useState<Hud | null>(null), [rain, setRain] = useState(false)
-  const money = useCallback((n: number) => setFunds(f => Math.max(0, f + n)), [])
+  const [wallet, setWallet] = useState<number>(() => read('blr-wallet', 500))
+  const [tuning, setTuning] = useState<Tuning>(() => read('blr-tuning', DEFAULT_TUNING))
+  const [menu, setMenu] = useState('main'), [saved, setSaved] = useState(false), [cycle, setCycle] = useState(false)
+  const money = useCallback((n: number) => setWallet(w => Math.max(0, w + n)), [])
+  useEffect(() => { write('blr-wallet', wallet); write('blr-tuning', tuning) }, [wallet, tuning])
+  useEffect(() => {
+    if (!cycle) return
+    const order = Object.keys(TIMES) as Time[], id = setInterval(() => setTime(t => order[(order.indexOf(t) + 1) % order.length]), 45000)
+    return () => clearInterval(id)
+  }, [cycle])
   const keys = useRef(new Set<string>())
   useEffect(() => { write('blr-built', built); write('blr-funds', funds); write('blr-quality', quality) }, [built, funds, quality])
   const tiles = useMemo<Item[]>(() => all.map(p => ({ p: [p.x, .22, p.z], s: [6, .08, 6], c: '#b5835a' })), [all])
@@ -82,6 +93,7 @@ export default function App() {
   const raze = panel === 'Bulldoze' && !job && !street ? setTarget : undefined
   const road = target.includes(':'), fee = road ? 10 : 20
   const confirm = () => { setFunds(funds - fee); if (road) setClosed(closed.includes(target) ? closed.filter(i => i !== target) : [...closed, target]); else setCleared([...cleared, target]); setTarget('') }
+  const start = (j: Job) => { setStreet(false); setPlot(null); setHud(null); setPanel(''); setMenu(''); setJob(j) }
   const view = (v: boolean) => { setStreet(v); setJob(null); setPlot(null); setPanel('') }
   const geos = useMemo(() => new Map<string, ReturnType<typeof building>>(), [])
   const geo = (ty: number, level: number) => {
@@ -102,21 +114,47 @@ export default function App() {
       {Object.entries(built).map(([id, b]) => { const [x, z] = id.split(',').map(Number); return <mesh key={id} position={[x, .26, z]} geometry={geo(b.type, b.level)} onClick={e => select(all.find(p => p.id === id)!, e)}><meshLambertMaterial vertexColors /></mesh> })}
       {plot && !mine && <mesh position={[plot.x, .3, plot.z]} geometry={geo(type, 1)} raycast={() => null}><meshBasicMaterial color={error ? '#e63946' : '#52ff8f'} transparent opacity={.5} depthWrite={false} /></mesh>}
       {plot && <mesh position={[plot.x, .35, plot.z]} raycast={() => null}><boxGeometry args={[6.6, .1, 6.6]} /><meshBasicMaterial color="#ffd60a" wireframe /></mesh>}
-      {job ? <Drive key={job} job={job} keys={keys} built={built} owned={owned} onHud={setHud} onMoney={money} /> : street ? <Walker built={built} keys={keys} owned={owned} /> : <Aerial focus={focus} />}
+      {job ? <Drive key={job} job={job} tuning={tuning} keys={keys} built={built} owned={owned} onHud={setHud} onMoney={money} /> : street ? <Walker built={built} keys={keys} owned={owned} /> : <Aerial focus={focus} />}
     </Canvas>
     <nav className="absolute left-2 right-2 top-2 z-10 flex gap-1 overflow-x-auto md:right-auto md:w-40 md:flex-col">
+      <Btn onClick={() => { view(false); setMenu('main') }}>Main menu</Btn>
       <Btn on={!street && !job} onClick={() => view(false)}>Aerial view</Btn>
       <Btn on={street} onClick={() => view(true)}>Street view</Btn>
       <Btn onClick={() => go(0, 0, 170)}>Whole city</Btn>
       {DISTRICTS.map(d => <Btn key={d.name} onClick={() => go(d.x, d.z, 55)}>{d.name}</Btn>)}
     </nav>
-    <div className="absolute left-2 top-14 z-10 rounded bg-white/90 px-3 py-1 text-xs md:left-auto md:right-2 md:top-2">Population {pop} | Buildings {s.n} | Funds ₹{funds} lakh | Jobs {s.jobs} | Happiness {happy}%</div>
+    <div className="absolute left-2 top-14 z-10 rounded bg-white/90 px-3 py-1 text-xs md:left-auto md:right-2 md:top-2">Population {pop} | Buildings {s.n} | Funds ₹{funds} lakh | Auto wallet ₹{wallet} | Jobs {s.jobs} | Happiness {happy}%</div>
     {job && <div className="absolute right-2 top-24 z-10 w-64 max-w-[95%] rounded bg-black/75 p-2 text-center text-xs text-white md:top-12">
-      {hud && <><p className="text-sm font-bold">{hud.text}{hud.text !== 'Free drive' && `: ${hud.dist} m ${hud.turn}`}</p><p>{hud.speed} km/h | Fuel {hud.fuel}% | Damage {hud.damage}% | Signal {hud.signal} | {hud.time}s</p><p className="text-amber-300">{hud.message}</p></>}
+      {hud && <><p className="text-sm font-bold">{hud.text}{job === 'Taxi' && `: ${hud.dist} m, next turn ${hud.turn}`}</p><p>{hud.speed} km/h | Fuel {hud.fuel}% | Damage {hud.damage}% | Signal {hud.signal} | {hud.time}s</p><p className="text-amber-300">{hud.message}</p></>}
       <p>W drive, S brake or reverse, A/D steer, Space handbrake</p>
-      <div className="mt-1 flex flex-wrap justify-center gap-1">{[['KeyH', 'Horn (H)'], ['KeyL', 'Lights (L)'], ['KeyQ', 'Left (Q)'], ['KeyE', 'Right (E)'], ['KeyC', 'Camera (C)'], ['KeyF', 'Refuel (F)'], ['KeyR', 'Repair (R)']].map(([c, l]) => <Btn key={c} onClick={() => dispatchEvent(new CustomEvent('drivekey', { detail: c }))}>{l}</Btn>)}<Btn onClick={() => go(0, 0, 170)}>End job</Btn></div>
+      <div className="mt-1 flex flex-wrap justify-center gap-1">{[['KeyH', 'Horn (H)'], ['KeyL', 'Lights (L)'], ['KeyQ', 'Left (Q)'], ['KeyE', 'Right (E)'], ['KeyC', 'Driver seat / chase (C)'], ['KeyF', 'Refuel (F)'], ['KeyR', 'Repair (R)']].map(([c, l]) => <Btn key={c} onClick={() => dispatchEvent(new CustomEvent('drivekey', { detail: c }))}>{l}</Btn>)}<Btn onClick={() => go(0, 0, 170)}>End job</Btn></div>
     </div>}
     {job && <div className="absolute bottom-16 left-2 z-10 grid grid-cols-3 gap-1 md:hidden"><i />{hold('KeyW', '↑')}<i />{hold('KeyA', '←')}{hold('KeyS', '↓')}{hold('KeyD', '→')}</div>}
+    {job && hud && <div className="absolute bottom-16 right-2 z-10 hidden md:block"><MapView size={150} me={hud.me} target={job === 'Taxi' ? hud.target : undefined} path={hud.path} /></div>}
+    {job && hud?.fpp && <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-40 items-start justify-center gap-6 rounded-t-[50%] border-t-8 border-yellow-500 bg-neutral-900 pt-6 text-white">
+      <span className={hud.blink === 'KeyQ' ? 'animate-pulse text-3xl text-amber-400' : 'text-3xl opacity-20'}>◀</span>
+      <div className="text-center"><p className="text-4xl font-bold">{hud.speed}</p><p className="text-xs">km/h | Fuel {hud.fuel}%{hud.lights ? ' | Lights on' : ''}</p></div>
+      <span className={hud.blink === 'KeyE' ? 'animate-pulse text-3xl text-amber-400' : 'text-3xl opacity-20'}>▶</span>
+    </div>}
+    {menu && <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 overflow-y-auto bg-emerald-950/90 p-4 text-white">
+      <h1 className="mb-2 text-3xl font-black text-amber-400">Bengaluru Auto Simulator</h1>
+      {menu === 'main' && <div className="flex w-56 flex-col gap-2">
+        <Btn onClick={() => setMenu('')}>Start game</Btn>
+        <Btn onClick={() => start('Free')}>Free drive</Btn>
+        <Btn onClick={() => start('Taxi')}>Taxi missions</Btn>
+        <Btn onClick={() => setMenu('garage')}>Garage</Btn>
+        <Btn onClick={() => setMenu('map')}>Map</Btn>
+        <Btn onClick={() => { setMenu(''); setPanel('Settings') }}>Settings</Btn>
+        <Btn onClick={() => { write('blr-built', built); write('blr-funds', funds); write('blr-wallet', wallet); write('blr-tuning', tuning); setSaved(true) }}>{saved ? 'Game saved' : 'Save game'}</Btn>
+      </div>}
+      {menu === 'garage' && <div className="w-64">
+        {([['top', 'Maximum speed', 8, 25], ['acc', 'Acceleration', 3, 14], ['turn', 'Handling', 1.4, 3.4]] as const).map(([k, label, min, max]) => <label key={k} className="mb-3 block">{label}: {k === 'top' ? `${Math.round(tuning.top * 3.6)} km/h` : tuning[k]}
+          <input type="range" className="w-full" min={min} max={max} step={k === 'turn' ? .2 : 1} value={tuning[k]} onChange={e => setTuning({ ...tuning, [k]: Number(e.target.value) })} /></label>)}
+        <Btn onClick={() => setTuning(DEFAULT_TUNING)}>Reset tuning</Btn>
+      </div>}
+      {menu === 'map' && <MapView size={360} />}
+      {menu !== 'main' && <Btn onClick={() => setMenu('main')}>Back</Btn>}
+    </div>}
     {street && <>
       <p className="absolute left-1/2 top-24 z-10 w-max max-w-[90%] -translate-x-1/2 rounded bg-black/70 px-3 py-1 text-center text-xs text-white md:top-12">Click the city to look with the mouse. W forward, A left, S back, D right. Esc frees the mouse. On touch, drag to look.</p>
       <div className="absolute bottom-16 left-2 z-10 grid grid-cols-3 gap-1 md:hidden"><i />{hold('KeyW', '↑')}<i />{hold('KeyA', '←')}{hold('KeyS', '↓')}{hold('KeyD', '→')}</div>
@@ -144,14 +182,11 @@ export default function App() {
         {panel === 'Residents' && Object.entries(needs).map(([k, v]) => <p key={k}>{k}: {v}%</p>)}
         {panel === 'Economy' && <p>Funds ₹{funds} lakh. Upkeep of your buildings ₹{s.upkeep} lakh a year. Demolishing refunds half. Yearly income and upkeep charges are not active yet.</p>}
         {panel === 'Expand city' && ZONES.map(z => <div key={z.id} className="mb-1 flex items-center gap-2"><Btn off={owned.includes(z.id) || funds < ZONE_COST} onClick={() => { setFunds(funds - ZONE_COST); setOwned([...owned, z.id]) }}>{owned.includes(z.id) ? `${z.id} unlocked` : `Unlock ${z.id}, ₹${ZONE_COST} lakh`}</Btn></div>)}
-        {panel === 'Drive' && <div className="flex flex-wrap gap-1">{(Object.keys(DRIVES) as Job[]).map(j => <Btn key={j} on={job === j} onClick={() => { setStreet(false); setPlot(null); setHud(null); setJob(j); setPanel('') }}>{DRIVES[j].pay ? `${j} driver` : `Drive ${j.toLowerCase()}`}</Btn>)}</div>}
-        {panel === 'Bulldoze' && <>
-          <p className="mb-2">Click a building, park or road. Click a removed road to rebuild it. Demolish your own buildings by clicking them in any other menu.</p>
-          {target && <div className="flex gap-1"><Btn off={funds < fee} onClick={confirm}>{road ? (closed.includes(target) ? 'Rebuild road' : 'Remove road') : 'Demolish'}, ₹{fee} lakh</Btn><Btn onClick={() => setTarget('')}>Cancel</Btn></div>}
-        </>}
+        {panel === 'Drive' && <div className="flex flex-wrap gap-1"><Btn onClick={() => start('Free')}>Free drive</Btn><Btn onClick={() => start('Taxi')}>Taxi missions</Btn></div>}
         {panel === 'Settings' && <div className="flex flex-wrap gap-1">
           {(Object.keys(QUALITY) as (keyof typeof QUALITY)[]).map(k => <Btn key={k} on={quality === k} onClick={() => setQuality(k)}>{k}</Btn>)}
           {(Object.keys(TIMES) as Time[]).map(k => <Btn key={k} on={time === k} onClick={() => setTime(k)}>{k}</Btn>)}
+          <Btn on={cycle} onClick={() => setCycle(!cycle)}>Day cycle</Btn>
           <Btn on={rain} onClick={() => setRain(!rain)}>Rain</Btn>
           <Btn on={paused} onClick={() => setPaused(!paused)}>{paused ? 'Resume' : 'Pause'}</Btn>
           <Btn onClick={() => go(0, 0, 170)}>Reset camera</Btn>

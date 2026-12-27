@@ -4,7 +4,7 @@ import { Html } from '@react-three/drei'
 import { Color, InstancedMesh, Object3D } from 'three'
 import { DISTRICTS, ROADS, buildings, trees, parks, walks, lamps, type Item } from './city'
 import { VEHICLES, PEOPLE, LEG, building } from './models'
-import { useKit, BUILDINGS, CARS, RUIN, HUMAN } from './kit'
+import { useKit, BUILDINGS, TRAFFIC, LENGTHS, RUIN, HUMAN } from './kit'
 import { clock, green, world, segment } from './signals'
 import { Atmosphere, cityMat, carMat, type Time } from './world'
 
@@ -26,8 +26,8 @@ export function Many({ items, children, onClick }: { items: Item[]; children: Re
 
 function Life({ cars, people, paused }: { cars: number; people: number; paused: boolean }) {
   const v = useRef<(InstancedMesh | null)[]>([]), p = useRef<(InstancedMesh | null)[]>([]), legs = useRef<InstancedMesh>(null), lights = useRef<InstancedMesh>(null)
-  const t = useRef(0), kit = useKit(CARS, 2.4, 'z')
-  const fleetList = [...kit, ...VEHICLES.slice(4).map(geo => ({ geo, mat: carMat }))]
+  const t = useRef(0), kit = useKit(TRAFFIC, 1, 'z')
+  const fleetList = useMemo(() => [...kit.map((m, k) => ({ geo: m.geo.clone().scale(LENGTHS[k], LENGTHS[k], LENGTHS[k]), mat: m.mat })), ...[VEHICLES[4], VEHICLES[5], VEHICLES[8]].map(geo => ({ geo, mat: carMat }))], [kit])
   const agents = useMemo(() => Array.from({ length: cars + people }, (_, i) => {
     const car = i < cars, dir = i % 2 ? 1 : -1, ew = i % 4 < 2
     // traffic keeps left
@@ -42,9 +42,18 @@ function Life({ cars, people, paused }: { cars: number; people: number; paused: 
       const stopAt = g.car ? 3.8 : 2.6
       const red = !green(t.current, g.ew) && ahead > stopAt - .5 && ahead < stopAt + .4
       const queued = g.car && agents.some(o => o !== g && o.car && o.lane === g.lane && o.ew === g.ew && o.dir === g.dir && (o.a - g.a) * g.dir > 0 && (o.a - g.a) * g.dir < 5)
-      g.moving = !!dt && !g.idle && !red && !queued
+      const inWay = (px: number, pz: number) => { const f = ((g.ew ? px : pz) - g.a) * g.dir; return f > 0 && f < 4.5 && Math.abs((g.ew ? pz : px) - g.lane) < 1.2 }
+      const yields = g.car && (inWay(...world.player) || agents.some(w => !w.car && inWay(w.ew ? w.a : w.lane, w.ew ? w.lane : w.a)))
+      g.moving = !!dt && !g.idle && !red && !queued && !yields
+      const before = g.a
       if (g.moving && world.closed.has(segment(g.ew, ...((g.ew ? [g.a + g.dir * 3, g.lane] : [g.lane, g.a + g.dir * 3]) as [number, number])))) { const mid = Math.round(g.lane / 20) * 20; g.lane = 2 * mid - g.lane; g.dir = -g.dir }
-      if (g.moving) { g.a += g.dir * g.speed * dt; if (Math.abs(g.a) > 100) g.a = -100 * g.dir }
+      if (g.moving) { g.a += g.dir * g.speed * dt; if (Math.abs(g.a) > 100) g.a = -100 * g.dir
+        // some vehicles turn when they reach the middle of a junction
+        const at = Math.round(g.a / 20) * 20, road = Math.round(g.lane / 20) * 20
+        if (g.car && (before - at) * (g.a - at) < 0 && Math.abs(at) < 90 && Math.abs(road) < 90 && (i + Math.floor(t.current)) % 3 === 0) {
+          const dir = i % 5 < 2 ? -1 : 1, ew = !g.ew
+          g.ew = ew; g.dir = dir; g.lane = at + (ew ? -dir : dir); g.a = road + dir * 1.2
+        } }
       const x = g.ew ? g.a : g.lane, z = g.ew ? g.lane : g.a, yaw = g.ew ? g.dir * Math.PI / 2 : (g.dir > 0 ? 0 : Math.PI)
       o.position.set(x, .05, z); o.rotation.set(0, yaw, 0); o.scale.setScalar(1); o.updateMatrix()
       const mesh = g.car ? v.current[i % fleetList.length] : p.current[(i - cars) % PEOPLE.length]
