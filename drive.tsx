@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Group, Vector3 } from 'three'
-import { VEHICLES, PEOPLE, TAXI } from './models'
+import { VEHICLES, PEOPLE } from './models'
 import { carMat } from './world'
 import { blocked, type Built } from './build'
+import { useKit, TAXIS } from './kit'
 import { clock, green } from './signals'
 
-export const JOBS = { Taxi: { geo: TAXI, top: 22, acc: 10, turn: 2.2, pay: 4 }, Bus: { geo: VEHICLES[7], top: 15, acc: 5, turn: 1.6, pay: 7 }, Truck: { geo: VEHICLES[8], top: 14, acc: 4, turn: 1.5, pay: 12 } }
+export const JOBS = { Taxi: { geo: VEHICLES[0], top: 22, acc: 10, turn: 2.2, pay: 4 }, Bus: { geo: VEHICLES[7], top: 15, acc: 5, turn: 1.6, pay: 7 }, Truck: { geo: VEHICLES[8], top: 14, acc: 4, turn: 1.5, pay: 12 } }
 export type Job = keyof typeof JOBS
 type P = [number, number]
 // stops sit mid-block on a road
@@ -26,6 +27,7 @@ type Props = { job: Job; keys: { current: Set<string> }; built: Built; owned: st
 
 export function Drive({ job, keys, built, owned, onHud, onMoney }: Props) {
   const spec = JOBS[job], camera = useThree(s => s.camera)
+  const taxi = useKit(TAXIS, 2.6, 'z')[0]
   const car = useRef<Group>(null), arrow = useRef<Group>(null)
   const [step, setStep] = useState(0), [n, setN] = useState(0)
   const [lights, setLights] = useState(false), [blink, setBlink] = useState('')
@@ -100,7 +102,7 @@ export function Drive({ job, keys, built, owned, onHud, onMoney }: Props) {
   const [tx, tz] = legs[step].at
   return <>
     <group ref={car}>
-      <mesh geometry={spec.geo} material={carMat} castShadow />
+      <mesh geometry={job === 'Taxi' ? taxi.geo : spec.geo} material={job === 'Taxi' ? taxi.mat : carMat} castShadow />
       {[.9, -.9].map(x => <mesh key={x} position={[x, 1, 0]} visible={false}><boxGeometry args={[.2, .2, .5]} /><meshBasicMaterial color="#ff9900" /></mesh>)}
       {lights && <pointLight position={[0, 1.2, 4]} intensity={40} distance={18} color="#fff3c0" />}
     </group>

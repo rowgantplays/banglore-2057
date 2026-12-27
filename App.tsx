@@ -5,17 +5,19 @@ import Scene, { Many } from './Scene'
 import Walker from './Walker'
 import { TYPES, problem, type Built } from './build'
 import { Drive, JOBS as DRIVES, type Job, type Hud } from './drive'
+import { world } from './signals'
+import { zoneData as zd } from './zones'
 import Rain from './rain'
 import { Environment } from '@react-three/drei'
 import { building } from './models'
 import { Expansion, TIMES, type Time } from './world'
 import { ZONES, ZONE_COST, zoneData } from './zones'
-import { DISTRICTS, buildings, plots, type Item, type Plot } from './city'
+import { DISTRICTS, buildings, parks, plots, type Item, type Plot } from './city'
 
 const QUALITY = { Low: { dpr: .75, cars: 21, people: 24 }, Medium: { dpr: 1, cars: 42, people: 60 }, High: { dpr: 1.5, cars: 63, people: 100 }, Ultra: { dpr: 2, cars: 90, people: 150 } }
 const read = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) ?? 'null') ?? d } catch { return d } }
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* no storage */ } }
-const HOMES = ['House', 'Apartment'], JOBS = ['Shop', 'Office', 'IT park', 'Factory', 'School', 'Hospital', 'Police station', 'Water works', 'Power station', 'Metro station']
+const HOMES = ['House', 'Apartment'], JOBS = ['Shop', 'Office', 'IT park', 'Factory', 'School', 'Hospital', 'Police station', 'Water works', 'Power station', 'Metro station', 'Mall']
 
 function Btn({ on, off, onClick, children }: { on?: boolean; off?: boolean; onClick: () => void; children: ReactNode }) {
   return <button disabled={off} onClick={e => { e.currentTarget.blur(); onClick() }} className={`shrink-0 rounded px-3 py-2 text-sm font-medium disabled:opacity-40 ${on ? 'bg-amber-400 text-black' : 'bg-emerald-950 text-white hover:bg-emerald-800 active:bg-emerald-600'}`}>{children}</button>
@@ -36,8 +38,18 @@ export default function App() {
   const [time, setTime] = useState<Time>('Day')
   const [owned, setOwned] = useState<string[]>(() => read('blr-zones', []))
   useEffect(() => write('blr-zones', owned), [owned])
+  const [cleared, setCleared] = useState<string[]>(() => read('blr-cleared', []))
+  const [closed, setClosed] = useState<string[]>(() => read('blr-closed', []))
+  const [target, setTarget] = useState('')
+  useEffect(() => { write('blr-cleared', cleared); write('blr-closed', closed) }, [cleared, closed])
+  world.cleared = new Set(cleared); world.closed = new Set(closed)
   const extra = useMemo(() => owned.flatMap(id => zoneData(id).plots), [owned])
-  const all = useMemo(() => [...plots, ...extra], [extra])
+  const freed = useMemo(() => cleared.flatMap(id => {
+    const [x, z] = id.split(',').map(Number), park = parks.some(p => p.p[0] === x && p.p[2] === z)
+    const at = park ? [[x - 3.5, z - 3.5], [x + 3.5, z - 3.5], [x - 3.5, z + 3.5], [x + 3.5, z + 3.5]] : [[x, z]]
+    return at.map(([px, pz]) => ({ id: `${px},${pz}`, x: px, z: pz, district: DISTRICTS.reduce((a, b) => Math.hypot(b.x - px, b.z - pz) < Math.hypot(a.x - px, a.z - pz) ? b : a).name }))
+  }), [cleared])
+  const all = useMemo(() => [...plots, ...extra, ...freed], [extra, freed])
   const [job, setJob] = useState<Job | null>(null), [hud, setHud] = useState<Hud | null>(null), [rain, setRain] = useState(false)
   const money = useCallback((n: number) => setFunds(f => Math.max(0, f + n)), [])
   const keys = useRef(new Set<string>())
@@ -57,6 +69,8 @@ export default function App() {
     if (t.name === 'Park') s.Recreation += cap * 4
   }
   s.homes += owned.length * 400; s.jobs += owned.length * 200; s.n += owned.length * 40
+  const razed = cleared.filter(id => !parks.some(p => `${p.p[0]},${p.p[2]}` === id)).length
+  s.homes -= razed * 12; s.jobs -= razed * 6; s.n -= razed
   const pop = s.homes, pct = (a: number) => Math.min(100, Math.round(a / pop * 100))
   const needs = { Housing: 100, Employment: pct(s.jobs / .55), Education: pct(s.School / .2), Healthcare: pct(s.Hospital / .1), Transport: pct(s.Transport / .25), Recreation: pct(s.Recreation / .2) }
   const happy = Math.round(Object.values(needs).reduce((a, b) => a + b) / 6)
@@ -65,6 +79,9 @@ export default function App() {
   const error = plot && !mine ? problem(plot, type, built) ?? (funds < t.cost ? 'Not enough funds.' : null) : null
   const select = (p: Plot, e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (!street && e.delta < 5) { setPlot(p); setPanel('') } }
   const go = (x: number, z: number, d: number) => { setStreet(false); setJob(null); setFocus({ x, z, d }) }
+  const raze = panel === 'Bulldoze' && !job && !street ? setTarget : undefined
+  const road = target.includes(':'), fee = road ? 10 : 20
+  const confirm = () => { setFunds(funds - fee); if (road) setClosed(closed.includes(target) ? closed.filter(i => i !== target) : [...closed, target]); else setCleared([...cleared, target]); setTarget('') }
   const view = (v: boolean) => { setStreet(v); setJob(null); setPlot(null); setPanel('') }
   const geos = useMemo(() => new Map<string, ReturnType<typeof building>>(), [])
   const geo = (ty: number, level: number) => {
@@ -77,10 +94,10 @@ export default function App() {
 
   return <div className="relative h-full overflow-hidden">
     <Canvas shadows dpr={q.dpr} camera={{ fov: 55, far: 900 }} style={{ touchAction: 'none' }}>
-      <Scene paused={paused} cars={q.cars} people={q.people} time={time} shadows={quality === 'High' || quality === 'Ultra'} />
+      <Scene paused={paused} cars={q.cars} people={q.people} time={time} shadows={quality === 'High' || quality === 'Ultra'} cleared={cleared} closed={closed} pick={raze} />
       {quality === 'Ultra' && <Environment key={time} resolution={64} environmentIntensity={.35}><color attach="background" args={[TIMES[time].sky]} /></Environment>}
       {rain && <Rain />}
-      <Expansion owned={owned} preview={panel === 'Expand city'} />
+      <Expansion cleared={cleared} pick={raze} owned={owned} preview={panel === 'Expand city'} />
       <Many key={all.length} items={tiles} onClick={e => select(all[e.instanceId!], e)}><boxGeometry /><meshLambertMaterial /></Many>
       {Object.entries(built).map(([id, b]) => { const [x, z] = id.split(',').map(Number); return <mesh key={id} position={[x, .26, z]} geometry={geo(b.type, b.level)} onClick={e => select(all.find(p => p.id === id)!, e)}><meshLambertMaterial vertexColors /></mesh> })}
       {plot && !mine && <mesh position={[plot.x, .3, plot.z]} geometry={geo(type, 1)} raycast={() => null}><meshBasicMaterial color={error ? '#e63946' : '#52ff8f'} transparent opacity={.5} depthWrite={false} /></mesh>}
@@ -105,7 +122,7 @@ export default function App() {
       <div className="absolute bottom-16 left-2 z-10 grid grid-cols-3 gap-1 md:hidden"><i />{hold('KeyW', '↑')}<i />{hold('KeyA', '←')}{hold('KeyS', '↓')}{hold('KeyD', '→')}</div>
     </>}
     <nav className="absolute bottom-2 left-2 right-2 z-10 flex justify-center-safe gap-1 overflow-x-auto">
-      {['Build', 'Roads', 'Transport', 'Residents', 'Economy', 'Expand city', 'Drive', 'Settings'].map(n => <Btn key={n} on={panel === n} onClick={() => { setPanel(panel === n ? '' : n); setPlot(null); if (n === 'Expand city') go(0, 0, 230) }}>{n}</Btn>)}
+      {['Build', 'Bulldoze', 'Roads', 'Transport', 'Residents', 'Economy', 'Expand city', 'Drive', 'Settings'].map(n => <Btn key={n} on={panel === n} onClick={() => { setPanel(panel === n ? '' : n); setPlot(null); if (n === 'Expand city') go(0, 0, 230) }}>{n}</Btn>)}
     </nav>
     {(panel || plot) && <aside className="absolute bottom-16 right-2 z-20 max-h-[55%] w-72 overflow-y-auto rounded-lg bg-white p-3 text-sm shadow-lg">
       <h2 className="mb-2 font-bold">{plot ? `Plot in ${plot.district}` : panel}</h2>
@@ -128,6 +145,10 @@ export default function App() {
         {panel === 'Economy' && <p>Funds ₹{funds} lakh. Upkeep of your buildings ₹{s.upkeep} lakh a year. Demolishing refunds half. Yearly income and upkeep charges are not active yet.</p>}
         {panel === 'Expand city' && ZONES.map(z => <div key={z.id} className="mb-1 flex items-center gap-2"><Btn off={owned.includes(z.id) || funds < ZONE_COST} onClick={() => { setFunds(funds - ZONE_COST); setOwned([...owned, z.id]) }}>{owned.includes(z.id) ? `${z.id} unlocked` : `Unlock ${z.id}, ₹${ZONE_COST} lakh`}</Btn></div>)}
         {panel === 'Drive' && <div className="flex flex-wrap gap-1">{(Object.keys(DRIVES) as Job[]).map(j => <Btn key={j} on={job === j} onClick={() => { setStreet(false); setPlot(null); setHud(null); setJob(j); setPanel('') }}>{j} driver</Btn>)}</div>}
+        {panel === 'Bulldoze' && <>
+          <p className="mb-2">Click a building, park or road. Click a removed road to rebuild it. Demolish your own buildings by clicking them in any other menu.</p>
+          {target && <div className="flex gap-1"><Btn off={funds < fee} onClick={confirm}>{road ? (closed.includes(target) ? 'Rebuild road' : 'Remove road') : 'Demolish'}, ₹{fee} lakh</Btn><Btn onClick={() => setTarget('')}>Cancel</Btn></div>}
+        </>}
         {panel === 'Settings' && <div className="flex flex-wrap gap-1">
           {(Object.keys(QUALITY) as (keyof typeof QUALITY)[]).map(k => <Btn key={k} on={quality === k} onClick={() => setQuality(k)}>{k}</Btn>)}
           {(Object.keys(TIMES) as Time[]).map(k => <Btn key={k} on={time === k} onClick={() => setTime(k)}>{k}</Btn>)}

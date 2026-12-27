@@ -58,7 +58,7 @@ export function Atmosphere({ time, shadows }: { time: Time; shadows: boolean }) 
   </>
 }
 
-function Zone({ id }: { id: string }) {
+function Zone({ id, cleared, pick }: { id: string; cleared: string[]; pick?: (id: string) => void }) {
   const d = useMemo(() => zoneData(id), [id])
   const geos = useMemo(() => [building('home', 3, '#e7b0a1'), building('House', 2, '#f1e3c6'), building('Shop', 2, '#3d85c6'), building('glass', 6, '#9fc3d9')], [])
   return <>
@@ -66,11 +66,11 @@ function Zone({ id }: { id: string }) {
     <instancedMesh args={[undefined, undefined, d.walks.length]} ref={place(d.walks)} receiveShadow><boxGeometry /><meshStandardMaterial color="#c9c2b4" /></instancedMesh>
     <instancedMesh args={[undefined, undefined, d.walks.length]} ref={place(d.walks.map(w => [w[0] - 7.5, 1.7, w[2] - 7.5, .12, 3, .12]))}><boxGeometry /><meshStandardMaterial color="#2f3338" /></instancedMesh>
     <instancedMesh args={[undefined, undefined, d.walks.length]} ref={place(d.walks.map(w => [w[0] - 7.5, 3.3, w[2] - 7.5, .5, .25, .5]))}><boxGeometry /><meshBasicMaterial color="#ffd27a" /></instancedMesh>
-    {geos.map((g, k) => { const list = d.homes.filter(h => h.k === k); return <instancedMesh key={k} args={[g, cityMat, list.length]} ref={place(list.map(h => [h.x, .2, h.z, 1, 1, 1]), true)} castShadow receiveShadow /> })}
+    {geos.map((g, k) => { const list = d.homes.filter(h => h.k === k && !cleared.includes(`${h.x},${h.z}`)); return <instancedMesh key={k + ':' + list.length} onClick={e => { if (pick && e.delta < 5) { e.stopPropagation(); const h = list[e.instanceId!]; pick(`${h.x},${h.z}`) } }} args={[g, cityMat, list.length]} ref={place(list.map(h => [h.x, .2, h.z, 1, 1, 1]), true)} castShadow receiveShadow /> })}
   </>
 }
-export function Expansion({ owned, preview }: { owned: string[]; preview: boolean }) {
-  return <>{ZONES.map(z => owned.includes(z.id) ? <Zone key={z.id} id={z.id} /> : preview && <mesh key={z.id} position={[z.x, .5, z.z]}>
+export function Expansion({ owned, preview, cleared, pick }: { cleared: string[]; pick?: (id: string) => void; owned: string[]; preview: boolean }) {
+  return <>{ZONES.map(z => owned.includes(z.id) ? <Zone key={z.id} id={z.id} cleared={cleared} pick={pick} /> : preview && <mesh key={z.id} position={[z.x, .5, z.z]}>
     <boxGeometry args={[z.w, .6, z.d]} /><meshBasicMaterial color="#ffd60a" transparent opacity={.3} depthWrite={false} />
   </mesh>)}</>
 }

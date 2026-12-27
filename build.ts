@@ -1,4 +1,5 @@
 import { buildings, type Plot } from './city'
+import { world } from './signals'
 import { ZONES, zoneData } from './zones'
 // name, cost ₹ lakh, capacity, upkeep per year, height, colour, purpose
 const rows = [
@@ -10,6 +11,7 @@ const rows = [
   ['Bus stop', 15, 30, 1, 1.5, '#d62828', 'Transport'], ['Metro station', 1200, 800, 60, 3, '#7b2cbf', 'Transport'],
   ['Water works', 350, 1000, 20, 3, '#4cc9f0', 'Water'], ['Power station', 450, 1000, 30, 5, '#ffb703', 'Electricity'],
   ['Lane', 10, 0, 0, 0.08, '#45474d', 'Road'],
+  ['Mall', 700, 350, 35, 6, '#d96c9a', 'Jobs'],
 ] as const
 export const TYPES = rows.map(([name, cost, capacity, upkeep, h, color, purpose]) => ({ name, cost, capacity, upkeep, h, color, purpose }))
 export type Built = Record<string, { type: number; level: number }>
@@ -24,8 +26,8 @@ export function problem(plot: Plot, type: number, built: Built): string | null {
 export function blocked(x: number, z: number, built: Built, owned: string[] = []) {
   const hit = (bx: number, bz: number, w: number, d: number) => Math.abs(x - bx) < w / 2 + 0.4 && Math.abs(z - bz) < d / 2 + 0.4
   const inside = (Math.abs(x) <= 101 && Math.abs(z) <= 101) || ZONES.some(a => owned.includes(a.id) && Math.abs(x - a.x) <= a.w / 2 + 3 && Math.abs(z - a.z) <= a.d / 2 + 3)
-  return !inside || owned.some(id => zoneData(id).homes.some(h => hit(h.x, h.z, 5, 5))) ||
-    buildings.some(b => hit(b.p[0], b.p[2], b.s[0], b.s[2])) ||
+  return !inside || owned.some(id => zoneData(id).homes.some(h => !world.cleared.has(`${h.x},${h.z}`) && hit(h.x, h.z, 5, 5))) ||
+    buildings.some(b => !world.cleared.has(`${b.p[0]},${b.p[2]}`) && hit(b.p[0], b.p[2], b.s[0], b.s[2])) ||
     Object.entries(built).some(([id, b]) => {
       const [bx, bz] = id.split(',').map(Number)
       return TYPES[b.type].h >= 1 && hit(bx, bz, 5.5, 5.5)

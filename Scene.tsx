@@ -4,7 +4,8 @@ import { Html } from '@react-three/drei'
 import { Color, InstancedMesh, Object3D } from 'three'
 import { DISTRICTS, ROADS, buildings, trees, parks, walks, lamps, type Item } from './city'
 import { VEHICLES, PEOPLE, LEG, building } from './models'
-import { clock, green } from './signals'
+import { useKit, BUILDINGS, CARS } from './kit'
+import { clock, green, world, segment } from './signals'
 import { Atmosphere, cityMat, carMat, type Time } from './world'
 
 const o = new Object3D(), col = new Color()
@@ -25,7 +26,8 @@ export function Many({ items, children, onClick }: { items: Item[]; children: Re
 
 function Life({ cars, people, paused }: { cars: number; people: number; paused: boolean }) {
   const v = useRef<(InstancedMesh | null)[]>([]), p = useRef<(InstancedMesh | null)[]>([]), legs = useRef<InstancedMesh>(null), lights = useRef<InstancedMesh>(null)
-  const t = useRef(0)
+  const t = useRef(0), kit = useKit(CARS, 2.4, 'z')
+  const fleetList = [...kit, ...VEHICLES.slice(4).map(geo => ({ geo, mat: carMat }))]
   const agents = useMemo(() => Array.from({ length: cars + people }, (_, i) => {
     const car = i < cars, dir = i % 2 ? 1 : -1, ew = i % 4 < 2
     // traffic keeps left
@@ -41,11 +43,12 @@ function Life({ cars, people, paused }: { cars: number; people: number; paused: 
       const red = !green(t.current, g.ew) && ahead > stopAt - .5 && ahead < stopAt + .4
       const queued = g.car && agents.some(o => o !== g && o.car && o.lane === g.lane && o.ew === g.ew && o.dir === g.dir && (o.a - g.a) * g.dir > 0 && (o.a - g.a) * g.dir < 5)
       g.moving = !!dt && !g.idle && !red && !queued
+      if (g.moving && world.closed.has(segment(g.ew, ...((g.ew ? [g.a + g.dir * 3, g.lane] : [g.lane, g.a + g.dir * 3]) as [number, number])))) { const mid = Math.round(g.lane / 20) * 20; g.lane = 2 * mid - g.lane; g.dir = -g.dir }
       if (g.moving) { g.a += g.dir * g.speed * dt; if (Math.abs(g.a) > 100) g.a = -100 * g.dir }
       const x = g.ew ? g.a : g.lane, z = g.ew ? g.lane : g.a, yaw = g.ew ? g.dir * Math.PI / 2 : (g.dir > 0 ? 0 : Math.PI)
       o.position.set(x, .05, z); o.rotation.set(0, yaw, 0); o.scale.setScalar(1); o.updateMatrix()
-      const mesh = g.car ? v.current[i % VEHICLES.length] : p.current[(i - cars) % PEOPLE.length]
-      const n = g.car ? Math.floor(i / VEHICLES.length) : Math.floor((i - cars) / PEOPLE.length)
+      const mesh = g.car ? v.current[i % fleetList.length] : p.current[(i - cars) % PEOPLE.length]
+      const n = g.car ? Math.floor(i / fleetList.length) : Math.floor((i - cars) / PEOPLE.length)
       mesh!.setMatrixAt(n, o.matrix)
       if (!g.car) for (const s of [-1, 1]) {
         o.position.set(x + Math.cos(yaw) * s * .11, .8, z - Math.sin(yaw) * s * .11)
@@ -61,8 +64,8 @@ function Life({ cars, people, paused }: { cars: number; people: number; paused: 
     lights.current!.instanceMatrix.needsUpdate = true; lights.current!.instanceColor!.needsUpdate = true
   })
   const fleet = (geo: typeof VEHICLES, total: number, ref: typeof v) => geo.map((g, k) =>
-    <instancedMesh key={k + '-' + total} ref={m => { ref.current[k] = m }} args={[g, geo === VEHICLES ? carMat : undefined, Math.ceil((total - k) / geo.length)]} frustumCulled={false}>{geo !== VEHICLES && <meshLambertMaterial vertexColors />}</instancedMesh>)
-  return <>{fleet(VEHICLES, cars, v)}{fleet(PEOPLE, people, p)}
+    <instancedMesh key={k + '-' + total} ref={m => { ref.current[k] = m }} args={[g, undefined, Math.ceil((total - k) / geo.length)]} frustumCulled={false}><meshLambertMaterial vertexColors /></instancedMesh>)
+  return <>{fleetList.map((m, k) => <instancedMesh key={k + '-' + cars} ref={x => { v.current[k] = x }} args={[m.geo, m.mat, Math.ceil((cars - k) / fleetList.length)]} frustumCulled={false} />)}{fleet(PEOPLE, people, p)}
     <instancedMesh key={'l' + people} ref={legs} args={[LEG, undefined, people * 2]} frustumCulled={false}><meshLambertMaterial vertexColors /></instancedMesh>
     <instancedMesh ref={lights} args={[undefined, undefined, bulbsAt.length]} frustumCulled={false}><sphereGeometry args={[.6, 6, 5]} /><meshBasicMaterial /></instancedMesh>
   </>
@@ -74,41 +77,42 @@ const marks: Item[] = ROADS.flatMap(v => Array.from({ length: 50 }, (_, i) => -9
 
 const zebra: Item[] = ROADS.slice(1, -1).flatMap(x => ROADS.slice(1, -1).flatMap(z => [-1.4, -.7, 0, .7, 1.4].flatMap((k): Item[] => [{ p: [x + k, .065, z - 2.9], s: [.35, .02, 1.3], c: '#eeeeee' }, { p: [x - 2.9, .065, z + k], s: [1.3, .02, .35], c: '#eeeeee' }])))
 
-function City() {
-  const groups = useMemo(() => {
-    const m = new Map<string, typeof buildings>()
-    for (const b of buildings) {
-      const d = DISTRICTS.reduce((a, c) => Math.hypot(c.x - b.p[0], c.z - b.p[2]) < Math.hypot(a.x - b.p[0], a.z - b.p[2]) ? c : a).name
-      const kind = d === 'Whitefield' || d === 'Electronic City' ? 'glass' : d === 'Yelahanka' ? 'House' : 'home'
-      const key = `${kind}|${Math.max(1, Math.round(b.s[1] / 1.2))}|${b.c}`
-      m.set(key, [...(m.get(key) ?? []), b])
-    }
-    return [...m].map(([key, list]) => { const [k, f, c] = key.split('|'); return { key, list, geo: building(k, Number(f), c) } })
-  }, [])
-  return <>{groups.map(g => <instancedMesh key={g.key} args={[g.geo, cityMat, g.list.length]} castShadow receiveShadow ref={m => {
-    if (!m) return
-    g.list.forEach((b, i) => { o.position.set(b.p[0], .2, b.p[2]); o.rotation.set(0, 0, 0); o.scale.set(b.s[0] / 5, 1, b.s[2] / 5); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, col.setScalar(.82 + ((i * 37) % 19) / 100)) })
-    m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere()
-  }} />)}</>
+type Pick = (id: string) => void
+function City({ cleared, pick }: { cleared: string[]; pick?: Pick }) {
+  const kit = useKit(BUILDINGS, 1, 'x')
+  return <>{kit.map((m, k) => {
+    const list = buildings.filter((b, i) => i % kit.length === k && !cleared.includes(`${b.p[0]},${b.p[2]}`))
+    return <instancedMesh key={k + ':' + list.length} args={[m.geo, m.mat, list.length]} castShadow receiveShadow
+      onClick={e => { if (pick && e.delta < 5) { e.stopPropagation(); const b = list[e.instanceId!]; pick(`${b.p[0]},${b.p[2]}`) } }}
+      ref={mesh => {
+        if (!mesh) return
+        list.forEach((b, i) => { const tall = b.p[0] > 25 ? 1.5 : 1; o.position.set(b.p[0], .2, b.p[2]); o.rotation.set(0, 0, 0); o.scale.set(b.s[0], b.s[0] * tall, b.s[2]); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix) })
+        mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere()
+      }} />
+  })}</>
 }
-const roads: Item[] = ROADS.flatMap((v): Item[] => [
-  { p: [0, 0.02, v], s: [204, 0.04, 4], c: '#45474d' },
-  { p: [v, 0.03, 0], s: [4, 0.04, 204], c: '#45474d' },
-])
+const junctions: Item[] = ROADS.flatMap(x => ROADS.map((z): Item => ({ p: [x, .03, z], s: [4, .04, 4], c: '#45474d' })))
+const segs = ROADS.flatMap(line => Array.from({ length: 10 }, (_, k) => k).flatMap(k => {
+  const a = -90 + k * 20
+  return [{ id: `h:${line}:${k}`, p: [a, .03, line] as [number, number, number], s: [16, .05, 4] as [number, number, number], c: '#45474d' }, { id: `v:${line}:${k}`, p: [line, .03, a] as [number, number, number], s: [4, .05, 16] as [number, number, number], c: '#45474d' }]
+}))
+const keep = (t: Item, cleared: string[]) => !cleared.some(id => { const [x, z] = id.split(',').map(Number); return Math.abs(t.p[0] - x) < 7 && Math.abs(t.p[2] - z) < 7 && parks.some(p => p.p[0] === x && p.p[2] === z) })
 const part = (y: number, s: [number, number, number], c: string, from = trees): Item[] =>
   from.map(([x, , z]) => ({ p: [x, y, z], s, c }))
 const trunks = part(0.7, [0.3, 1.4, 0.3], '#6b4a32'), crowns = part(2.2, [1.2, 2, 1.2], '#3f7d3c')
 const poles = part(1.6, [0.12, 3.2, 0.12], '#2f3338', lamps), bulbs = part(3.3, [0.5, 0.25, 0.5], '#ffd27a', lamps)
 const box = <><boxGeometry /><meshLambertMaterial /></>
 
-export default function Scene({ paused, cars, people, time, shadows }: { time: Time; shadows: boolean; paused: boolean; cars: number; people: number }) {
+export default function Scene({ paused, cars, people, time, shadows, cleared, closed, pick }: { cleared: string[]; closed: string[]; pick?: Pick; time: Time; shadows: boolean; paused: boolean; cars: number; people: number }) {
   return <>
     <Atmosphere time={time} shadows={shadows} />
     <mesh receiveShadow rotation-x={-Math.PI / 2}><planeGeometry args={[320, 320]} /><meshLambertMaterial color="#9c8a62" /></mesh>
-    {[roads, walks, parks, trunks, poles, signalPosts, marks, zebra].map((items, i) => <Many key={i} items={items}>{box}</Many>)}
-    <Many items={crowns}><coneGeometry args={[1, 1, 6]} /><meshLambertMaterial /></Many>
+    {[walks, poles, signalPosts, zebra, junctions].map((items, i) => <Many key={i} items={items}>{box}</Many>)}
+    {[parks.filter(p => !cleared.includes(`${p.p[0]},${p.p[2]}`)), trunks.filter(t => keep(t, cleared)), marks.filter(m => !closed.includes(segment(m.s[0] > 1, m.p[0], m.p[2])))].map((items, i) => <Many key={i + ':' + items.length} items={items} onClick={e => { if (pick && i === 0 && e.delta < 5) { e.stopPropagation(); const p = items[e.instanceId!].p; pick(`${p[0]},${p[2]}`) } }}>{box}</Many>)}
+    {pick || closed.length ? segs.map(g => { const gone = closed.includes(g.id); return <mesh key={g.id} position={g.p} onClick={e => { if (pick && e.delta < 5) { e.stopPropagation(); pick(g.id) } }}><boxGeometry args={g.s} /><meshLambertMaterial color={gone ? '#8a6f4d' : '#45474d'} /></mesh> }) : <Many items={segs}>{box}</Many>}
+    <Many key={'c' + cleared.length} items={crowns.filter(t => keep(t, cleared))}><icosahedronGeometry args={[.75, 1]} /><meshStandardMaterial flatShading /></Many>
     <Many items={bulbs}><boxGeometry /><meshBasicMaterial /></Many>
-    <City />
+    <City cleared={cleared} pick={pick} />
     <Life cars={cars} people={people} paused={paused} />
     {DISTRICTS.map(d => <Html key={d.name} position={[d.x, 22, d.z]} center zIndexRange={[5, 0]}>
       <div className="pointer-events-none whitespace-nowrap rounded bg-emerald-950/85 px-2 py-1 text-xs font-semibold text-white">{d.name}</div>
