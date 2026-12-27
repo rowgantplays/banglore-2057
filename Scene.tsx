@@ -4,6 +4,7 @@ import { Html } from '@react-three/drei'
 import { Color, InstancedMesh, Object3D } from 'three'
 import { DISTRICTS, ROADS, buildings, trees, parks, walks, lamps, type Item } from './city'
 import { VEHICLES, PEOPLE, LEG, building } from './models'
+import { clock, green } from './signals'
 import { Atmosphere, cityMat, carMat, type Time } from './world'
 
 const o = new Object3D(), col = new Color()
@@ -22,8 +23,6 @@ export function Many({ items, children, onClick }: { items: Item[]; children: Re
   return <instancedMesh ref={ref} args={[undefined, undefined, items.length]} onClick={onClick}>{children}</instancedMesh>
 }
 
-// time within the 16 s signal cycle decides which axis is green
-const green = (t: number, ew: boolean) => ew ? t % 16 < 7 : t % 16 >= 8 && t % 16 < 15
 function Life({ cars, people, paused }: { cars: number; people: number; paused: boolean }) {
   const v = useRef<(InstancedMesh | null)[]>([]), p = useRef<(InstancedMesh | null)[]>([]), legs = useRef<InstancedMesh>(null), lights = useRef<InstancedMesh>(null)
   const t = useRef(0)
@@ -34,7 +33,7 @@ function Life({ cars, people, paused }: { cars: number; people: number; paused: 
     return { car, dir, ew, lane: ROADS[(i * 7) % 9 + 1] + side * (car ? 1 : 2.7), a: ((i * 37.3) % 200) - 100, speed: car ? 4 + (i % 5) : 1 + (i % 3) * .2, idle: !car && i % 6 === 0, moving: false }
   }), [cars, people])
   useFrame((_, raw) => {
-    const dt = paused ? 0 : Math.min(raw, .05); t.current += dt
+    const dt = paused ? 0 : Math.min(raw, .05); t.current += dt; clock.t = t.current
     let leg = 0
     agents.forEach((g, i) => {
       const along = g.a * g.dir, ahead = 20 - (((along % 20) + 20) % 20)

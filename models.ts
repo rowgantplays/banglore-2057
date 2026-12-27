@@ -13,6 +13,7 @@ const join = (p: BufferGeometry[]) => mergeGeometries(p)
 const four = (x: number, z: number, r?: number) => [wheel(x, z, r), wheel(-x, z, r), wheel(x, -z, r), wheel(-x, -z, r)]
 const car = (c: string, len = 2.3, tall = 0, boot = false) => join([B('#ff1111', .9, .1, .05, 0, .62, -len / 2 - .02), B(c, 1.1, .45, len, 0, .55), B('#223344', 1, .4 + tall, boot ? 1.1 : len - 1, 0, .98 + tall / 2, boot ? -.1 : -.3), B(c, 1.02, .08, boot ? .9 : len - 1.2, 0, 1.2 + tall, boot ? -.1 : -.3), B('#fff3b0', .9, .1, .05, 0, .62, len / 2 + .02), ...four(.55, len / 3)])
 const two = (c: string, scooter: boolean) => join([B(c, .28, scooter ? .5 : .3, 1, 0, .55), wheel(0, .55), wheel(0, -.55), B('#222222', .7, .06, .06, 0, 1, .45), B('#2f4858', .4, .55, .3, 0, 1.1, -.15), ball('#d9a066', .17, 1.55)])
+export const TAXI = join([car('#f4c20d', 2.6, 0, true), B('#ffffff', .5, .2, .25, 0, 1.36, -.1)])
 // vehicles face +z
 export const VEHICLES = [car('#d8dde3', 2), car('#b3261e', 2.7, 0, true), car('#374151', 2.5, .25), car('#e5e7eb', 2.6, .5), two('#111827', false), two('#0e7490', true),
   join([B('#f4c20d', 1.1, .35, 1.7, 0, 1.45), B('#1b7f3b', 1.1, .6, 1.7, 0, .65), B('#222222', .08, .5, .08, .5, 1.1, .7), B('#222222', .08, .5, .08, -.5, 1.1, .7), B('#222222', 1.05, .6, .1, 0, 1.1, -.8), wheel(0, .75, .28), wheel(.55, -.55, .28), wheel(-.55, -.55, .28)]),
