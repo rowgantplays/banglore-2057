@@ -5,7 +5,7 @@ import { Vector3 } from 'three'
 import { blocked, type Built } from './build'
 
 const dir = new Vector3()
-export default function Walker({ built, keys }: { built: Built; keys: { current: Set<string> } }) {
+export default function Walker({ built, keys, owned }: { owned: string[]; built: Built; keys: { current: Set<string> } }) {
   const camera = useThree(s => s.camera), gl = useThree(s => s.gl)
   useEffect(() => {
     camera.rotation.order = 'YXZ'; camera.position.set(0, 1.7, 0); camera.rotation.set(0, 0, 0)
@@ -28,8 +28,8 @@ export default function Walker({ built, keys }: { built: Built; keys: { current:
     const step = (8 * Math.min(dt, 0.05)) / Math.hypot(f, r), p = camera.position
     const dx = (dir.x * f - dir.z * r) * step, dz = (dir.z * f + dir.x * r) * step
     // test each axis separately so you slide along walls
-    if (!blocked(p.x + dx, p.z, built)) p.x += dx
-    if (!blocked(p.x, p.z + dz, built)) p.z += dz
+    if (!blocked(p.x + dx, p.z, built, owned)) p.x += dx
+    if (!blocked(p.x, p.z + dz, built, owned)) p.z += dz
   })
   return matchMedia('(pointer: fine)').matches ? <PointerLockControls selector="canvas" /> : null
 }

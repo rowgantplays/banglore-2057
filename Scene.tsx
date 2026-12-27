@@ -4,6 +4,7 @@ import { Html } from '@react-three/drei'
 import { Color, InstancedMesh, Object3D } from 'three'
 import { DISTRICTS, ROADS, buildings, trees, parks, walks, lamps, type Item } from './city'
 import { VEHICLES, PEOPLE, LEG, building } from './models'
+import { Atmosphere, cityMat, carMat, type Time } from './world'
 
 const o = new Object3D(), col = new Color()
 export function Many({ items, children, onClick }: { items: Item[]; children: ReactNode; onClick?: (e: ThreeEvent<MouseEvent>) => void }) {
@@ -61,7 +62,7 @@ function Life({ cars, people, paused }: { cars: number; people: number; paused: 
     lights.current!.instanceMatrix.needsUpdate = true; lights.current!.instanceColor!.needsUpdate = true
   })
   const fleet = (geo: typeof VEHICLES, total: number, ref: typeof v) => geo.map((g, k) =>
-    <instancedMesh key={k + '-' + total} ref={m => { ref.current[k] = m }} args={[g, undefined, Math.ceil((total - k) / geo.length)]} frustumCulled={false}><meshLambertMaterial vertexColors /></instancedMesh>)
+    <instancedMesh key={k + '-' + total} ref={m => { ref.current[k] = m }} args={[g, geo === VEHICLES ? carMat : undefined, Math.ceil((total - k) / geo.length)]} frustumCulled={false}>{geo !== VEHICLES && <meshLambertMaterial vertexColors />}</instancedMesh>)
   return <>{fleet(VEHICLES, cars, v)}{fleet(PEOPLE, people, p)}
     <instancedMesh key={'l' + people} ref={legs} args={[LEG, undefined, people * 2]} frustumCulled={false}><meshLambertMaterial vertexColors /></instancedMesh>
     <instancedMesh ref={lights} args={[undefined, undefined, bulbsAt.length]} frustumCulled={false}><sphereGeometry args={[.6, 6, 5]} /><meshBasicMaterial /></instancedMesh>
@@ -71,6 +72,8 @@ const bulbsAt = ROADS.slice(1, -1).flatMap(x => ROADS.slice(1, -1).flatMap(z => 
 const signalPosts: Item[] = bulbsAt.map(([x, z]) => ({ p: [x, 1.5, z], s: [.12, 3, .12], c: '#222222' }))
 const marks: Item[] = ROADS.flatMap(v => Array.from({ length: 50 }, (_, i) => -98 + i * 4).filter(a => Math.abs(a - Math.round(a / 20) * 20) > 4).flatMap((a): Item[] => [
   { p: [a, .06, v], s: [1.6, .02, .12], c: '#ffffff' }, { p: [v, .06, a], s: [.12, .02, 1.6], c: '#ffffff' }]))
+
+const zebra: Item[] = ROADS.slice(1, -1).flatMap(x => ROADS.slice(1, -1).flatMap(z => [-1.4, -.7, 0, .7, 1.4].flatMap((k): Item[] => [{ p: [x + k, .065, z - 2.9], s: [.35, .02, 1.3], c: '#eeeeee' }, { p: [x - 2.9, .065, z + k], s: [1.3, .02, .35], c: '#eeeeee' }])))
 
 function City() {
   const groups = useMemo(() => {
@@ -83,11 +86,11 @@ function City() {
     }
     return [...m].map(([key, list]) => { const [k, f, c] = key.split('|'); return { key, list, geo: building(k, Number(f), c) } })
   }, [])
-  return <>{groups.map(g => <instancedMesh key={g.key} args={[g.geo, undefined, g.list.length]} ref={m => {
+  return <>{groups.map(g => <instancedMesh key={g.key} args={[g.geo, cityMat, g.list.length]} castShadow receiveShadow ref={m => {
     if (!m) return
-    g.list.forEach((b, i) => { o.position.set(b.p[0], .2, b.p[2]); o.rotation.set(0, 0, 0); o.scale.set(b.s[0] / 5, 1, b.s[2] / 5); o.updateMatrix(); m.setMatrixAt(i, o.matrix) })
+    g.list.forEach((b, i) => { o.position.set(b.p[0], .2, b.p[2]); o.rotation.set(0, 0, 0); o.scale.set(b.s[0] / 5, 1, b.s[2] / 5); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, col.setScalar(.82 + ((i * 37) % 19) / 100)) })
     m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere()
-  }}><meshLambertMaterial vertexColors /></instancedMesh>)}</>
+  }} />)}</>
 }
 const roads: Item[] = ROADS.flatMap((v): Item[] => [
   { p: [0, 0.02, v], s: [204, 0.04, 4], c: '#45474d' },
@@ -99,13 +102,11 @@ const trunks = part(0.7, [0.3, 1.4, 0.3], '#6b4a32'), crowns = part(2.2, [1.2, 2
 const poles = part(1.6, [0.12, 3.2, 0.12], '#2f3338', lamps), bulbs = part(3.3, [0.5, 0.25, 0.5], '#ffd27a', lamps)
 const box = <><boxGeometry /><meshLambertMaterial /></>
 
-export default function Scene({ paused, cars, people }: { paused: boolean; cars: number; people: number }) {
+export default function Scene({ paused, cars, people, time, shadows }: { time: Time; shadows: boolean; paused: boolean; cars: number; people: number }) {
   return <>
-    <color attach="background" args={['#bfd9e8']} />
-    <hemisphereLight args={['#eaf4ff', '#6a5a45', 1.6]} />
-    <directionalLight position={[60, 100, 30]} intensity={1.4} />
-    <mesh rotation-x={-Math.PI / 2}><planeGeometry args={[260, 260]} /><meshLambertMaterial color="#9c8a62" /></mesh>
-    {[roads, walks, parks, trunks, poles, signalPosts, marks].map((items, i) => <Many key={i} items={items}>{box}</Many>)}
+    <Atmosphere time={time} shadows={shadows} />
+    <mesh receiveShadow rotation-x={-Math.PI / 2}><planeGeometry args={[320, 320]} /><meshLambertMaterial color="#9c8a62" /></mesh>
+    {[roads, walks, parks, trunks, poles, signalPosts, marks, zebra].map((items, i) => <Many key={i} items={items}>{box}</Many>)}
     <Many items={crowns}><coneGeometry args={[1, 1, 6]} /><meshLambertMaterial /></Many>
     <Many items={bulbs}><boxGeometry /><meshBasicMaterial /></Many>
     <City />

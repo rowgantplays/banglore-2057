@@ -1,4 +1,5 @@
 import { buildings, type Plot } from './city'
+import { ZONES, zoneData } from './zones'
 // name, cost ₹ lakh, capacity, upkeep per year, height, colour, purpose
 const rows = [
   ['House', 40, 5, 1, 2.5, '#e07a5f', 'Homes'], ['Apartment', 250, 80, 8, 9, '#f2cc8f', 'Homes'],
@@ -16,13 +17,14 @@ export const height = (type: number, level: number) => TYPES[type].h * (TYPES[ty
 
 export function problem(plot: Plot, type: number, built: Built): string | null {
   if (built[plot.id]) return 'This plot is already built on.'
-  if (TYPES[type].name === 'Factory' && !['Whitefield', 'Electronic City'].includes(plot.district))
+  if (TYPES[type].name === 'Factory' && !['Whitefield', 'Electronic City', 'East extension'].includes(plot.district))
     return 'Factories are allowed only in Whitefield and Electronic City.'
   return null
 }
-export function blocked(x: number, z: number, built: Built) {
+export function blocked(x: number, z: number, built: Built, owned: string[] = []) {
   const hit = (bx: number, bz: number, w: number, d: number) => Math.abs(x - bx) < w / 2 + 0.4 && Math.abs(z - bz) < d / 2 + 0.4
-  return Math.abs(x) > 101 || Math.abs(z) > 101 ||
+  const inside = (Math.abs(x) <= 101 && Math.abs(z) <= 101) || ZONES.some(a => owned.includes(a.id) && Math.abs(x - a.x) <= a.w / 2 + 3 && Math.abs(z - a.z) <= a.d / 2 + 3)
+  return !inside || owned.some(id => zoneData(id).homes.some(h => hit(h.x, h.z, 5, 5))) ||
     buildings.some(b => hit(b.p[0], b.p[2], b.s[0], b.s[2])) ||
     Object.entries(built).some(([id, b]) => {
       const [bx, bz] = id.split(',').map(Number)

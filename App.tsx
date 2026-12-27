@@ -5,6 +5,8 @@ import Scene, { Many } from './Scene'
 import Walker from './Walker'
 import { TYPES, problem, type Built } from './build'
 import { building } from './models'
+import { Expansion, TIMES, type Time } from './world'
+import { ZONES, ZONE_COST, zoneData } from './zones'
 import { DISTRICTS, buildings, plots, type Item, type Plot } from './city'
 
 const QUALITY = { Low: { dpr: .75, cars: 21, people: 24 }, Medium: { dpr: 1, cars: 42, people: 60 }, High: { dpr: 1.5, cars: 63, people: 100 } }
@@ -28,9 +30,14 @@ export default function App() {
   const [funds, setFunds] = useState<number>(() => read('blr-funds', 5000))
   const [quality, setQuality] = useState<keyof typeof QUALITY>(() => read('blr-quality', 'Low'))
   const [plot, setPlot] = useState<Plot | null>(null), [type, setType] = useState(0), [panel, setPanel] = useState('')
+  const [time, setTime] = useState<Time>('Day')
+  const [owned, setOwned] = useState<string[]>(() => read('blr-zones', []))
+  useEffect(() => write('blr-zones', owned), [owned])
+  const extra = useMemo(() => owned.flatMap(id => zoneData(id).plots), [owned])
+  const all = useMemo(() => [...plots, ...extra], [extra])
   const keys = useRef(new Set<string>())
   useEffect(() => { write('blr-built', built); write('blr-funds', funds); write('blr-quality', quality) }, [built, funds, quality])
-  const tiles = useMemo<Item[]>(() => plots.map(p => ({ p: [p.x, .22, p.z], s: [6, .08, 6], c: '#b5835a' })), [])
+  const tiles = useMemo<Item[]>(() => all.map(p => ({ p: [p.x, .22, p.z], s: [6, .08, 6], c: '#b5835a' })), [all])
   const q = QUALITY[quality]
 
   const s = { homes: buildings.length * 12, jobs: buildings.length * 6, School: 1500, Hospital: 800, Transport: 1200, Recreation: 900, upkeep: 0, n: buildings.length }
@@ -44,6 +51,7 @@ export default function App() {
     if (t.purpose === 'Transport') s.Transport += cap
     if (t.name === 'Park') s.Recreation += cap * 4
   }
+  s.homes += owned.length * 400; s.jobs += owned.length * 200; s.n += owned.length * 40
   const pop = s.homes, pct = (a: number) => Math.min(100, Math.round(a / pop * 100))
   const needs = { Housing: 100, Employment: pct(s.jobs / .55), Education: pct(s.School / .2), Healthcare: pct(s.Hospital / .1), Transport: pct(s.Transport / .25), Recreation: pct(s.Recreation / .2) }
   const happy = Math.round(Object.values(needs).reduce((a, b) => a + b) / 6)
@@ -63,13 +71,14 @@ export default function App() {
   const pick = (names: string[]) => <div className="flex flex-wrap gap-1">{TYPES.map((x, i) => names.includes(x.name) && <Btn key={x.name} on={type === i} onClick={() => setType(i)}>{x.name}</Btn>)}<p className="w-full">Then click a brown plot.</p></div>
 
   return <div className="relative h-full overflow-hidden">
-    <Canvas dpr={q.dpr} camera={{ fov: 55, far: 900 }} style={{ touchAction: 'none' }}>
-      <Scene paused={paused} cars={q.cars} people={q.people} />
-      <Many items={tiles} onClick={e => select(plots[e.instanceId!], e)}><boxGeometry /><meshLambertMaterial /></Many>
-      {Object.entries(built).map(([id, b]) => { const [x, z] = id.split(',').map(Number); return <mesh key={id} position={[x, .26, z]} geometry={geo(b.type, b.level)} onClick={e => select(plots.find(p => p.id === id)!, e)}><meshLambertMaterial vertexColors /></mesh> })}
+    <Canvas shadows dpr={q.dpr} camera={{ fov: 55, far: 900 }} style={{ touchAction: 'none' }}>
+      <Scene paused={paused} cars={q.cars} people={q.people} time={time} shadows={quality === 'High'} />
+      <Expansion owned={owned} preview={panel === 'Expand city'} />
+      <Many key={all.length} items={tiles} onClick={e => select(all[e.instanceId!], e)}><boxGeometry /><meshLambertMaterial /></Many>
+      {Object.entries(built).map(([id, b]) => { const [x, z] = id.split(',').map(Number); return <mesh key={id} position={[x, .26, z]} geometry={geo(b.type, b.level)} onClick={e => select(all.find(p => p.id === id)!, e)}><meshLambertMaterial vertexColors /></mesh> })}
       {plot && !mine && <mesh position={[plot.x, .3, plot.z]} geometry={geo(type, 1)} raycast={() => null}><meshBasicMaterial color={error ? '#e63946' : '#52ff8f'} transparent opacity={.5} depthWrite={false} /></mesh>}
       {plot && <mesh position={[plot.x, .35, plot.z]} raycast={() => null}><boxGeometry args={[6.6, .1, 6.6]} /><meshBasicMaterial color="#ffd60a" wireframe /></mesh>}
-      {street ? <Walker built={built} keys={keys} /> : <Aerial focus={focus} />}
+      {street ? <Walker built={built} keys={keys} owned={owned} /> : <Aerial focus={focus} />}
     </Canvas>
     <nav className="absolute left-2 right-2 top-2 z-10 flex gap-1 overflow-x-auto md:right-auto md:w-40 md:flex-col">
       <Btn on={!street} onClick={() => view(false)}>Aerial view</Btn>
@@ -83,7 +92,7 @@ export default function App() {
       <div className="absolute bottom-16 left-2 z-10 grid grid-cols-3 gap-1 md:hidden"><i />{hold('KeyW', '↑')}<i />{hold('KeyA', '←')}{hold('KeyS', '↓')}{hold('KeyD', '→')}</div>
     </>}
     <nav className="absolute bottom-2 left-2 right-2 z-10 flex justify-center-safe gap-1 overflow-x-auto">
-      {['Build', 'Roads', 'Transport', 'Residents', 'Economy', 'Settings'].map(n => <Btn key={n} on={panel === n} onClick={() => { setPanel(panel === n ? '' : n); setPlot(null) }}>{n}</Btn>)}
+      {['Build', 'Roads', 'Transport', 'Residents', 'Economy', 'Expand city', 'Settings'].map(n => <Btn key={n} on={panel === n} onClick={() => { setPanel(panel === n ? '' : n); setPlot(null); if (n === 'Expand city') go(0, 0, 230) }}>{n}</Btn>)}
     </nav>
     {(panel || plot) && <aside className="absolute bottom-16 right-2 z-20 max-h-[55%] w-72 overflow-y-auto rounded-lg bg-white p-3 text-sm shadow-lg">
       <h2 className="mb-2 font-bold">{plot ? `Plot in ${plot.district}` : panel}</h2>
@@ -104,8 +113,10 @@ export default function App() {
         {panel === 'Transport' && <>{pick(['Bus stop', 'Metro station'])}<p>{q.cars} vehicles on the road. Capacity {s.Transport}.</p></>}
         {panel === 'Residents' && Object.entries(needs).map(([k, v]) => <p key={k}>{k}: {v}%</p>)}
         {panel === 'Economy' && <p>Funds ₹{funds} lakh. Upkeep of your buildings ₹{s.upkeep} lakh a year. Demolishing refunds half. Yearly income and upkeep charges are not active yet.</p>}
+        {panel === 'Expand city' && ZONES.map(z => <div key={z.id} className="mb-1 flex items-center gap-2"><Btn off={owned.includes(z.id) || funds < ZONE_COST} onClick={() => { setFunds(funds - ZONE_COST); setOwned([...owned, z.id]) }}>{owned.includes(z.id) ? `${z.id} unlocked` : `Unlock ${z.id}, ₹${ZONE_COST} lakh`}</Btn></div>)}
         {panel === 'Settings' && <div className="flex flex-wrap gap-1">
           {(Object.keys(QUALITY) as (keyof typeof QUALITY)[]).map(k => <Btn key={k} on={quality === k} onClick={() => setQuality(k)}>{k}</Btn>)}
+          {(Object.keys(TIMES) as Time[]).map(k => <Btn key={k} on={time === k} onClick={() => setTime(k)}>{k}</Btn>)}
           <Btn on={paused} onClick={() => setPaused(!paused)}>{paused ? 'Resume' : 'Pause'}</Btn>
           <Btn onClick={() => go(0, 0, 170)}>Reset camera</Btn>
         </div>}

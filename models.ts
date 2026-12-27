@@ -11,16 +11,16 @@ const wheel = (x: number, z: number, r = 0.3) => paint(new CylinderGeometry(r, r
 const ball = (c: string, r: number, y: number) => paint(new SphereGeometry(r, 8, 6).translate(0, y, 0), c)
 const join = (p: BufferGeometry[]) => mergeGeometries(p)
 const four = (x: number, z: number, r?: number) => [wheel(x, z, r), wheel(-x, z, r), wheel(x, -z, r), wheel(-x, -z, r)]
-const car = (c: string) => join([B(c, 1.1, .45, 2.3, 0, .55), B('#223344', 1, .4, 1.2, 0, .98, -.15), B(c, 1.02, .06, 1, 0, 1.2, -.15), B('#fff3b0', .9, .1, .05, 0, .62, 1.17), ...four(.55, .75)])
+const car = (c: string, len = 2.3, tall = 0, boot = false) => join([B('#ff1111', .9, .1, .05, 0, .62, -len / 2 - .02), B(c, 1.1, .45, len, 0, .55), B('#223344', 1, .4 + tall, boot ? 1.1 : len - 1, 0, .98 + tall / 2, boot ? -.1 : -.3), B(c, 1.02, .08, boot ? .9 : len - 1.2, 0, 1.2 + tall, boot ? -.1 : -.3), B('#fff3b0', .9, .1, .05, 0, .62, len / 2 + .02), ...four(.55, len / 3)])
 const two = (c: string, scooter: boolean) => join([B(c, .28, scooter ? .5 : .3, 1, 0, .55), wheel(0, .55), wheel(0, -.55), B('#222222', .7, .06, .06, 0, 1, .45), B('#2f4858', .4, .55, .3, 0, 1.1, -.15), ball('#d9a066', .17, 1.55)])
 // vehicles face +z
-export const VEHICLES = [car('#d8dde3'), car('#b3261e'), two('#111827', false), two('#0e7490', true),
+export const VEHICLES = [car('#d8dde3', 2), car('#b3261e', 2.7, 0, true), car('#374151', 2.5, .25), car('#e5e7eb', 2.6, .5), two('#111827', false), two('#0e7490', true),
   join([B('#f4c20d', 1.1, .35, 1.7, 0, 1.45), B('#1b7f3b', 1.1, .6, 1.7, 0, .65), B('#222222', .08, .5, .08, .5, 1.1, .7), B('#222222', .08, .5, .08, -.5, 1.1, .7), B('#222222', 1.05, .6, .1, 0, 1.1, -.8), wheel(0, .75, .28), wheel(.55, -.55, .28), wheel(-.55, -.55, .28)]),
   join([B('#1565a8', 1.5, .9, 4, 0, .95), B('#1d2b38', 1.52, .6, 3.8, 0, 1.7), B('#e8eef2', 1.5, .2, 4, 0, 2.1), ...four(.72, 1.4, .4)]),
   join([B('#e07b00', 1.4, 1.1, 1, 0, 1.2, 1.2), B('#223344', 1.3, .4, .05, 0, 1.5, 1.72), B('#8b8f94', 1.45, 1.3, 2.3, 0, 1.35, -.6), ...four(.68, 1.1, .4)])]
-export const PEOPLE = ['#2563eb', '#be185d', '#f59e0b', '#047857'].map((c, i) => join([
+export const PEOPLE = ['#2563eb', '#be185d', '#f59e0b', '#047857', '#8a7a4a', '#7c3aed'].map((c, i) => join([
   i % 2 ? paint(new ConeGeometry(.3, .8, 8).translate(0, .85, 0), c) : B(c, .42, .55, .24, 0, 1.05),
-  B(c, .1, .5, .12, .27, 1.05), B(c, .1, .5, .12, -.27, 1.05), ball('#b97a56', .17, 1.52), ball('#1c1410', .14, 1.62)]))
+  B(c, .1, .5, .12, .27, 1.05), B(c, .1, .5, .12, -.27, 1.05), ball('#b97a56', .17, 1.52), ball(i === 4 ? '#f5f5f5' : '#1c1410', .14, 1.62)]))
 export const LEG = join([B('#27303f', .13, .7, .15, 0, -.35)])
 
 export function building(kind: string, floors: number, wall: string) {
